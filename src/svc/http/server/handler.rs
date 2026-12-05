@@ -4,8 +4,10 @@
 
 use std::time::SystemTime;
 
-use axum::http::{HeaderValue, Request, Response};
-use hyper::{Body, StatusCode};
+use axum::{
+    body::Body,
+    http::{header, HeaderValue, Request, Response, StatusCode},
+};
 use prometheus::{Encoder, TextEncoder};
 
 // -----------------------------------------------------------------------------
@@ -47,7 +49,7 @@ pub async fn healthz(req: Request<Body>) -> Response<Body> {
     }
 
     headers.insert(
-        hyper::header::CONTENT_TYPE,
+        header::CONTENT_TYPE,
         HeaderValue::from_str(mime::APPLICATION_JSON.as_ref())
             .expect("constant to be iso8859-1 compliant"),
     );
@@ -55,7 +57,7 @@ pub async fn healthz(req: Request<Body>) -> Response<Body> {
     let message = serde_json::json!({"message": "Everything is fine! 🚀"}).to_string();
 
     headers.insert(
-        hyper::header::CONTENT_LENGTH,
+        header::CONTENT_LENGTH,
         HeaderValue::from_str(&message.len().to_string())
             .expect("constant to be iso8859-1 compliant"),
     );
@@ -81,13 +83,13 @@ pub async fn telemetry(_req: Request<Body>) -> Response<Body> {
             let headers = res.headers_mut();
 
             headers.insert(
-                hyper::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_str(mime::TEXT_PLAIN_UTF_8.as_ref())
                     .expect("constant to be iso8859-1 compliant"),
             );
 
             headers.insert(
-                hyper::header::CONTENT_LENGTH,
+                header::CONTENT_LENGTH,
                 HeaderValue::from_str(&buf.len().to_string())
                     .expect("buffer size to be iso8859-1 compliant"),
             );
@@ -100,13 +102,13 @@ pub async fn telemetry(_req: Request<Body>) -> Response<Body> {
             let message = serde_json::json!({"error": err.to_string() }).to_string();
 
             headers.insert(
-                hyper::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_str(mime::APPLICATION_JSON.as_ref())
                     .expect("constant to be iso8859-1 compliant"),
             );
 
             headers.insert(
-                hyper::header::CONTENT_LENGTH,
+                header::CONTENT_LENGTH,
                 HeaderValue::from_str(&message.len().to_string())
                     .expect("buffer size to be iso8859-1 compliant"),
             );

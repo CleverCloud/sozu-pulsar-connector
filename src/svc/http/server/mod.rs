@@ -9,7 +9,7 @@ use axum::{
     routing::{any, get},
     Router,
 };
-use hyper::Server;
+use tokio::net::TcpListener;
 use tracing::info;
 
 use crate::svc::config::ConnectorConfiguration;
@@ -23,9 +23,9 @@ pub mod layer;
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("failed to bind server, {0}")]
-    Bind(hyper::Error),
+    Bind(std::io::Error),
     #[error("failed to serve content, {0}")]
-    Serve(hyper::Error),
+    Serve(std::io::Error),
     #[error("failed to create client, {0}")]
     CreateClient(sozu_client::Error),
     #[error("failed to canonicalize path to command socket, {0}")]
@@ -55,9 +55,11 @@ pub async fn serve(config: Arc<ConnectorConfiguration>) -> Result<(), Error> {
         "Begin to listen on address"
     );
 
-    Server::try_bind(&config.listening_address)
-        .map_err(Error::Bind)?
-        .serve(router.into_make_service())
+    let listener = TcpListener::bind(&config.listening_address)
+        .await
+        .map_err(Error::Bind)?;
+
+    axum::serve(listener, router.into_make_service())
         .await
         .map_err(Error::Serve)?;
 
