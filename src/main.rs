@@ -8,6 +8,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use clap::{ArgAction, Parser};
+use tokio::signal::unix::{signal, SignalKind};
 use tracing::{error, info};
 
 use crate::svc::{
@@ -64,6 +65,23 @@ impl paw::ParseArgs for Args {
 }
 
 // -----------------------------------------------------------------------------
+// Termination
+
+/// Resolve once the process receives SIGINT (Ctrl-C) or SIGTERM (what
+/// `systemctl stop` sends), so that both take the graceful exit path.
+async fn terminate() -> std::io::Result<()> {
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+
+    tokio::select! {
+        _ = interrupt.recv() => {}
+        _ = terminate.recv() => {}
+    }
+
+    Ok(())
+}
+
+// -----------------------------------------------------------------------------
 // main
 
 #[paw::main]
@@ -107,7 +125,7 @@ pub async fn main(args: Args) -> Result<(), Error> {
     // not in parallel
 
     let result = tokio::select! {
-        r = tokio::signal::ctrl_c() => r.map_err(Error::Termination),
+        r = terminate() => r.map_err(Error::Termination),
         r = http::server::serve(config.to_owned()) => r.map_err(Error::HttpServer),
         r = messaging::consume(config, sozu_config) => r.map_err(Error::Consume),
     };
