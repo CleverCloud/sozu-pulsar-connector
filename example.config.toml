@@ -39,5 +39,5 @@ max-retries = 15
 [sentry]
 # The Data Source Name of our API
 dsn = "https://..."
-# See https://docs.rs/sentry/0.31.3/sentry/struct.ClientOptions.html#structfield.environment
+# See https://docs.rs/sentry/0.49.6/sentry/struct.ClientOptions.html#structfield.environment
 environment = "production"

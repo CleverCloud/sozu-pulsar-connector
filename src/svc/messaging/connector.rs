@@ -2,10 +2,13 @@
 //!
 //! This module provides a connector that create a consumer and execute
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use futures::TryStreamExt;
-use once_cell::sync::Lazy;
 use prometheus::{register_int_counter_vec, IntCounterVec};
 use pulsar::{
     consumer::{InitialPosition, Message},
@@ -22,7 +25,7 @@ use sozu_command_lib::{
     },
     state::ConfigState,
 };
-use tempdir::TempDir;
+use tempfile::TempDir;
 use tokio::{
     fs::File,
     io::{AsyncWriteExt, BufWriter},
@@ -36,7 +39,7 @@ use crate::svc::{config::ConnectorConfiguration, messaging::message::RequestMess
 // -----------------------------------------------------------------------------
 // Telemetry
 
-static REQUEST_EMITTED: Lazy<IntCounterVec> = Lazy::new(|| {
+static REQUEST_EMITTED: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec!(
         "pulsar_connector_request_emitted",
         "Number of request emitted by the pulsar connector",
@@ -156,7 +159,10 @@ impl PulsarConnector {
     ) -> Result<Self, ConnectorError> {
         let instant = Instant::now() + Duration::from_secs(config.sozu.batch.max_wait_time);
         let temp_dir = blocking(move || {
-            TempDir::new(env!("CARGO_PKG_NAME")).map_err(ConnectorError::CreateTempDir)
+            tempfile::Builder::new()
+                .prefix(concat!(env!("CARGO_PKG_NAME"), "."))
+                .tempdir()
+                .map_err(ConnectorError::CreateTempDir)
         })
         .await??;
 
@@ -199,6 +205,7 @@ impl PulsarConnector {
                 min_backoff: Duration::from_millis(config.pulsar.retry.min_backoff_duration),
                 max_backoff: Duration::from_millis(config.pulsar.retry.min_backoff_duration),
                 max_retries: config.pulsar.retry.max_retries,
+                ..Default::default()
             })
             .build()
             .instrument(info_span!("Pulsar::builder.build"))

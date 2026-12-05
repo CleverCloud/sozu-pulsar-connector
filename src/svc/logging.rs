@@ -2,11 +2,13 @@
 //!
 //! This module provides logging facilities and helpers
 
-use std::borrow::Cow;
-
+use sentry_tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
 use serde::{Deserialize, Serialize};
 use tracing::Level;
-use tracing_subscriber::prelude::*;
+use tracing_subscriber::{
+    filter::{filter_fn, LevelFilter},
+    prelude::*,
+};
 
 // -----------------------------------------------------------------------------
 // Error enumeration
@@ -29,7 +31,7 @@ pub struct SentryContext {
     #[serde(rename = "dsn")]
     pub dsn: String,
     /// Possible values: "development" or "production",
-    /// see https://docs.rs/sentry/0.31.3/sentry/struct.ClientOptions.html#structfield.environment
+    /// see https://docs.rs/sentry/0.49.6/sentry/struct.ClientOptions.html#structfield.environment
     #[serde(rename = "environment")]
     pub environment: String,
 }
@@ -114,7 +116,14 @@ pub fn initialize_with_sentry(
 
     tracing_subscriber::registry()
         .with(format_layer)
-        .with(sentry_tracing::layer())
+        // The default selection of the former combined `sentry_tracing::layer()`:
+        // INFO and above spans become transactions, WARN and INFO events
+        // breadcrumbs, and ERROR events Sentry events.
+        .with(SpanLayer::new().with_filter(LevelFilter::INFO))
+        .with(BreadcrumbLayer::new().with_filter(filter_fn(|metadata| {
+            matches!(*metadata.level(), Level::WARN | Level::INFO)
+        })))
+        .with(ErrorLayer::new().with_filter(LevelFilter::ERROR))
         .try_init()
         .map_err(Error::TracingRegistry)?;
 
@@ -139,12 +148,9 @@ fn sentry_initialize(dsn: String, environment: String) -> Option<sentry::ClientI
         return None;
     }
 
-    Some(sentry::init((
-        dsn,
-        sentry::ClientOptions {
-            release: sentry::release_name!(),
-            environment: Some(Cow::from(environment)),
-            ..sentry::ClientOptions::default()
-        },
-    )))
+    let options = sentry::ClientOptions::new()
+        .maybe_release(sentry::release_name!())
+        .environment(environment);
+
+    Some(sentry::init((dsn, options)))
 }
