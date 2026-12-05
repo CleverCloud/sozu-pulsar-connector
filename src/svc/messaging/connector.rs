@@ -34,7 +34,10 @@ use tokio::{
 };
 use tracing::{debug, error, info, info_span, trace, warn, Instrument};
 
-use crate::svc::{config::ConnectorConfiguration, messaging::message::RequestMessage};
+use crate::svc::{
+    config::{ConnectorConfiguration, Retry},
+    messaging::message::RequestMessage,
+};
 
 // -----------------------------------------------------------------------------
 // Telemetry
@@ -151,6 +154,19 @@ pub struct PulsarConnector {
     writer: BufWriter<File>,
 }
 
+/// Map the `[pulsar.retry]` configuration, expressed in milliseconds, onto the
+/// pulsar client's connection retry options.
+fn connection_retry_options(retry: &Retry) -> ConnectionRetryOptions {
+    ConnectionRetryOptions {
+        connection_timeout: Duration::from_millis(retry.timeout),
+        keep_alive: Duration::from_millis(retry.keep_alive),
+        min_backoff: Duration::from_millis(retry.min_backoff_duration),
+        max_backoff: Duration::from_millis(retry.max_backoff_duration),
+        max_retries: retry.max_retries,
+        ..Default::default()
+    }
+}
+
 impl PulsarConnector {
     #[tracing::instrument(skip_all)]
     pub async fn try_new(
@@ -199,14 +215,7 @@ impl PulsarConnector {
                 name: "token".to_string(),
                 data: config.pulsar.token.to_owned().into_bytes(),
             })
-            .with_connection_retry_options(ConnectionRetryOptions {
-                connection_timeout: Duration::from_millis(config.pulsar.retry.timeout),
-                keep_alive: Duration::from_millis(config.pulsar.retry.keep_alive),
-                min_backoff: Duration::from_millis(config.pulsar.retry.min_backoff_duration),
-                max_backoff: Duration::from_millis(config.pulsar.retry.min_backoff_duration),
-                max_retries: config.pulsar.retry.max_retries,
-                ..Default::default()
-            })
+            .with_connection_retry_options(connection_retry_options(&config.pulsar.retry))
             .build()
             .instrument(info_span!("Pulsar::builder.build"))
             .await
@@ -418,5 +427,29 @@ impl PulsarConnector {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_retry_options_follow_the_retry_configuration() {
+        // Every field gets a distinct value, so a field read from the wrong
+        // setting cannot go unnoticed.
+        let options = connection_retry_options(&Retry {
+            timeout: 30_000,
+            keep_alive: 60_000,
+            min_backoff_duration: 100,
+            max_backoff_duration: 600_000,
+            max_retries: 15,
+        });
+
+        assert_eq!(options.connection_timeout, Duration::from_millis(30_000));
+        assert_eq!(options.keep_alive, Duration::from_millis(60_000));
+        assert_eq!(options.min_backoff, Duration::from_millis(100));
+        assert_eq!(options.max_backoff, Duration::from_millis(600_000));
+        assert_eq!(options.max_retries, 15);
     }
 }
